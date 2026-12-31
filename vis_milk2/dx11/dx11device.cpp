@@ -526,7 +526,25 @@ void DX11DumpFrame(DX11Device* device)
     static wchar_t folder[MAX_PATH] = L"?";
     static UINT frame = 0;
     if (folder[0] == L'?' && !GetEnvironmentVariableW(L"BEATDROP_DX11_DUMP", folder, MAX_PATH)) folder[0] = 0;
-    if (!folder[0] || ++frame % 120 != 0) return;
+    if (!folder[0]) return;
+    ++frame;
+    // BEATDROP_DX11_DUMP_FRAMES="60,240,480" names the frames to save; without it every 120th.
+    static wchar_t wanted[512] = L"?";
+    if (wanted[0] == L'?' && !GetEnvironmentVariableW(L"BEATDROP_DX11_DUMP_FRAMES", wanted, _countof(wanted))) wanted[0] = 0;
+    if (wanted[0])
+    {
+        bool listed = false;
+        for (const wchar_t* at = wanted; *at && !listed;)
+        {
+            wchar_t* end = nullptr;
+            const unsigned long number = wcstoul(at, &end, 10);
+            if (end == at) break;
+            listed = number == frame;
+            at = *end ? end + 1 : end;
+        }
+        if (!listed) return;
+    }
+    else if (frame % 120 != 0) return;
     DX11Surface* back = nullptr;
     if (FAILED(device->GetBackBuffer(0, 0, 0, &back)) || !back) return;
     wchar_t file[MAX_PATH + 32];

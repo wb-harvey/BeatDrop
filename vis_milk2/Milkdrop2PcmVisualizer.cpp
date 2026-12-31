@@ -264,6 +264,7 @@ int wmain(int argc, wchar_t** argv)
 #include <windows.h>
 #include <process.h>
 #include "dx11/dx11gfx.h"
+#include "fixed_input.h"
 #include <math.h>
 #include <dwmapi.h>
 #include <filesystem>
@@ -1930,6 +1931,12 @@ void RenderFrame() {
         memcpy(pcmRightOut, pcmRightIn, SAMPLE_SIZE);
         memset(pcmLeftIn, 0, SAMPLE_SIZE);
         memset(pcmRightIn, 0, SAMPLE_SIZE);
+    }
+    if (BeatDropFixedInput())
+    {
+        // Test mode: a built-in signal in place of what the sound card plays.
+        static unsigned int fixedFrame = 0;
+        BeatDropFixedSound(fixedFrame++, pcmLeftOut, pcmRightOut, SAMPLE_SIZE);
     }
 
     g_plugin.PluginRender(

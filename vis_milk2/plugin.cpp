@@ -611,6 +611,7 @@ SPOUT :
 
 */
 
+#include "fixed_input.h"
 #include "plugin.h"
 #include "recording.h"
 #include "portable_dll_loader.h"
@@ -1401,6 +1402,13 @@ void CPlugin::MyPreInitialize()
 	
     // seed the system's random number generator w/the current system time:
     //srand((unsigned)time(NULL));  -don't - let winamp do it
+    if (BeatDropFixedInput())
+    {
+        // Test mode: every generator starts from a fixed seed.
+        srand(1);
+        gen.seed(0x5EED);
+        m_transitionRandom.seed(0x5EED);
+    }
 
     // CONFIG PANEL SETTINGS THAT WE'VE ADDED (TAB #2)
 	m_bFirstRun		            = true;
@@ -3270,6 +3278,7 @@ bool CPlugin::AddNoiseTex(const wchar_t* szTexName, int size, int zoom_factor)
     for (int y=0; y<size; y++) {
         LARGE_INTEGER q;
         QueryPerformanceCounter(&q);
+        if (BeatDropFixedInput()) q.QuadPart = 0x5EED0000LL + y; // test mode: the same noise every run
         gen.seed(q.LowPart ^ q.HighPart ^ gen());
         for (int x=0; x<size; x++) {
             dst[x] = ((DWORD)(range_dist(gen) + RANGE / 2) << 24) |
@@ -3407,6 +3416,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
         for (int y=0; y<size; y++) {
             LARGE_INTEGER q;
             QueryPerformanceCounter(&q);
+            if (BeatDropFixedInput()) q.QuadPart = 0x5EED0000LL + z * 4096 + y; // test mode: the same noise every run
             gen.seed(q.LowPart ^ q.HighPart ^ gen());
             for (int x=0; x<size; x++) {
                 dst[x] = ((DWORD)(range_dist(gen) + RANGE / 2) << 24) |
