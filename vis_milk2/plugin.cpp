@@ -3758,8 +3758,11 @@ std::wstring texture_exts[] = {
 };
 const wchar_t szExtsWithSlashes[] = L".jpg|.png|.webp|.dds|.tga|.gif|.webm|.mkv|.mp4|.avi|.mov|etc.";
 typedef std::vector<std::wstring> StringVec;
-bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //should be MAX_PATH chars
+// fixedSlot: in the fixed-input test mode the choice depends only on the sampler's
+// number ("rand03" -> 3), so it is the same whichever order a compiler lists the samplers in.
+bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename, int fixedSlot = -1)  //should be MAX_PATH chars
 {
+    const bool fixedChoice = fixedSlot >= 0 && BeatDropFixedInput();
     static StringVec texfiles;
     static DWORD     texfiles_timestamp = 0;   // update this a max of every ~2 seconds or so
 
@@ -3811,7 +3814,7 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
     {
         // pick randomly from entire list
         std::uniform_int_distribution<size_t> dist(0, texfiles.size() - 1);
-        int i = dist(gen);
+        int i = fixedChoice ? (int)((fixedSlot * 37u + 11u) % texfiles.size()) : (int)dist(gen);
         lstrcpyW(szRetTextureFilename, texfiles[i].c_str());
     }
     else
@@ -3828,7 +3831,7 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
             return false;
         // pick randomly from the subset
         std::uniform_int_distribution<size_t> dist(0, temp_list.size() - 1);
-        int i = dist(gen);
+        int i = fixedChoice ? (int)((fixedSlot * 37u + 11u) % temp_list.size()) : (int)dist(gen);
         lstrcpyW(szRetTextureFilename, temp_list[i].c_str());
     }
     return true;
@@ -4049,7 +4052,7 @@ void CShaderParams::CacheParams(DX11ConstantTable* pCT, bool bHardErrors, std::s
                     {
                         if (transitionError && !RandTexName[rand_slot].empty())
                             lstrcpyW(szRootName, RandTexName[rand_slot].c_str());
-                        else if (!PickRandomTexture(prefix, szRootName))
+                        else if (!PickRandomTexture(prefix, szRootName, rand_slot))
                         {
                             if (prefix[0])
                                 swprintf(szRootName, L"[rand%02d] %s*", rand_slot, prefix);
