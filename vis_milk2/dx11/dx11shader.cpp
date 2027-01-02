@@ -600,6 +600,33 @@ static const char kGuardedPow[] =
 // show the result, so asin and acos go to helpers with the same formula.
 // No line is added or removed.
 static void InsertHelpers(std::string& source, const char* helpers);
+// The base of a power with a whole number written out as the exponent. Both compilers
+// multiply as long as that is short, which keeps the sign, and use a logarithm beyond it.
+// How long it may be grows with the channels: pow(x, 9) is a logarithm for a float and
+// multiplications for a float2. bd_base1 takes the absolute value of one channel only,
+// bd_base2 of up to two, bd_base3 of up to three.
+static const char kNineBase[] =
+    "float bd_base1(float bd_x){return abs(bd_x);} float bd_base1(int bd_x){return abs((float)bd_x);} "
+    "float2 bd_base1(float2 bd_x){return bd_x;} float3 bd_base1(float3 bd_x){return bd_x;} float4 bd_base1(float4 bd_x){return bd_x;} "
+    "float bd_base2(float bd_x){return abs(bd_x);} float bd_base2(int bd_x){return abs((float)bd_x);} "
+    "float2 bd_base2(float2 bd_x){return abs(bd_x);} float3 bd_base2(float3 bd_x){return bd_x;} float4 bd_base2(float4 bd_x){return bd_x;} "
+    "float bd_base3(float bd_x){return abs(bd_x);} float bd_base3(int bd_x){return abs((float)bd_x);} "
+    "float2 bd_base3(float2 bd_x){return abs(bd_x);} float3 bd_base3(float3 bd_x){return abs(bd_x);} float4 bd_base3(float4 bd_x){return bd_x;} ";
+// Which of them a whole-number exponent needs: 0 for none, 4 for a plain abs().
+static int NineBase(double exponent)
+{
+    const bool divides = exponent < 0;
+    const double size = fabs(exponent);
+    if (size > 1e9) return 4;
+    // Squarings, and a multiplication for each further bit that is set.
+    int steps = -1;
+    for (unsigned bits = static_cast<unsigned>(size); bits; bits >>= 1) steps += 1 + (bits & 1);
+    steps--;
+    // The limit is 2 * channels + 1, and a division costs one for each channel.
+    for (int channels = 4; channels > 0; channels--)
+        if (steps + (divides ? channels : 0) > 2 * channels + 1) return channels;
+    return 0;
+}
 static const char kNineArc[] =
     "float bd_acos(float bd_x){float bd_t=abs(bd_x);float bd_r=(((-0.0187293*bd_t+0.0742610)*bd_t-0.2121144)*bd_t+1.5707288)*sqrt(abs(1-bd_t));return bd_x<0?3.14159265-bd_r:bd_r;} "
     "float bd_asin(float bd_x){return 1.5707963-bd_acos(bd_x);} "
@@ -1286,7 +1313,7 @@ static bool UseNineMath(std::string& source)
     }
     // From the last to the first, so that what is inserted never moves a call still to come.
     std::sort(calls.begin(), calls.end());
-    bool changed = false, arcs = false;
+    bool changed = false, arcs = false, bases = false;
     for (size_t n = calls.size(); n-- > 0;)
     {
         const size_t open = calls[n];
@@ -1305,11 +1332,12 @@ static bool UseNineMath(std::string& source)
             else if (c == ';' || c == '{' || c == '}') break;
         }
         if (end == std::string::npos) continue;
+        const char* wrap = "abs(";
         if (power)
         {
-            // pow(x, 3): with a whole number written out as the exponent, the compiler multiplies
-            // (the Direct3D 9 one too), and that keeps the sign of x. Only a general power is
-            // worked out from the size of x alone.
+            // pow(x, 3): with a small whole number written out as the exponent, the compiler multiplies
+            // (the Direct3D 9 one too), and that keeps the sign of x. Other powers, such as pow(x, 16),
+            // are worked out from the size of x alone.
             size_t from = end + 1, to = from;
             for (int inner = 0; to < plain.size(); to++)
             {
@@ -1329,7 +1357,14 @@ static bool UseNineMath(std::string& source)
                 bool whole = digit > firstDigit;
                 if (whole && digit < to && plain[digit] == '.') { digit++; while (digit < to && plain[digit] == '0') digit++; }
                 if (whole && digit < to && (plain[digit] == 'f' || plain[digit] == 'F')) digit++;
-                if (whole && digit == to) continue;
+                if (whole && digit == to)
+                {
+                    static const char* const wraps[] = { nullptr, "bd_base1(", "bd_base2(", "bd_base3(", "abs(" };
+                    const int base = NineBase(atof(plain.substr(from, to - from).c_str()));
+                    if (!base) continue;
+                    wrap = wraps[base];
+                    if (base < 4) bases = true;
+                }
             }
         }
         const bool arc = nameEnd != std::string::npos && (plain[nameEnd] == 'n' || plain[nameEnd] == 's');
@@ -1342,10 +1377,11 @@ static bool UseNineMath(std::string& source)
             continue;
         }
         source.insert(end, ")"); plain.insert(end, ")");
-        source.insert(open + 1, "abs("); plain.insert(open + 1, "abs(");
+        source.insert(open + 1, wrap); plain.insert(open + 1, wrap);
         changed = true;
     }
     if (arcs) InsertHelpers(source, kNineArc);
+    if (bases) InsertHelpers(source, kNineBase);
     // Last, so that no other step looks inside the helpers it puts in.
     const bool waved = UseNineTrig(source);
     return changed || divided || truncated || rooted || turned || waved;
