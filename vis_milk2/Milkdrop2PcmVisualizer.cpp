@@ -2268,7 +2268,12 @@ unsigned __stdcall DoShaderPrecache(void* param) {
     if (g_plugin.m_bShaderCaching && g_plugin.m_bShaderPrecachingAtStartup) {
 
         std::wstring cacheDir = SUBDIR L"shadercache";
-        std::wstring compiledListPath = cacheDir + L"\\cached.txt";
+        // One "already precached" marker per kind of cached shader, since the renderers keep separate
+        // cache files: after a switch between Direct3D 9 and Direct3D 11 the other renderer has no marker
+        // yet and precaches on its first start. The legacy compiler keeps the original name, cached.txt.
+        const std::string cacheKind = DX11ShaderCacheExtension();
+        std::wstring compiledListPath = cacheDir + (cacheKind == "shader" ? std::wstring(L"\\cached.txt")
+            : L"\\cached-" + std::wstring(cacheKind.begin(), cacheKind.end()) + L".txt");
 
         //Incubo_ - Check if the shader cache folder is already in. If not, create it.
         if (!std::filesystem::exists(cacheDir))
