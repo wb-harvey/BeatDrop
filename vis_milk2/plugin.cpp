@@ -611,6 +611,7 @@ SPOUT :
 
 */
 
+#include "fixed_input.h"
 #include "plugin.h"
 #include "recording.h"
 #include "portable_dll_loader.h"
@@ -1402,6 +1403,13 @@ void CPlugin::MyPreInitialize()
 	
     // seed the system's random number generator w/the current system time:
     //srand((unsigned)time(NULL));  -don't - let winamp do it
+    if (BeatDropFixedInput())
+    {
+        // Test mode: every generator starts from a fixed seed.
+        srand(1);
+        gen.seed(0x5EED);
+        m_transitionRandom.seed(0x5EED);
+    }
 
     // CONFIG PANEL SETTINGS THAT WE'VE ADDED (TAB #2)
 	m_bFirstRun		            = true;
@@ -3271,6 +3279,7 @@ bool CPlugin::AddNoiseTex(const wchar_t* szTexName, int size, int zoom_factor)
     for (int y=0; y<size; y++) {
         LARGE_INTEGER q;
         QueryPerformanceCounter(&q);
+        if (BeatDropFixedInput()) q.QuadPart = 0x5EED0000LL + y; // test mode: the same noise every run
         gen.seed(q.LowPart ^ q.HighPart ^ gen());
         for (int x=0; x<size; x++) {
             dst[x] = ((DWORD)(range_dist(gen) + RANGE / 2) << 24) |
@@ -3408,6 +3417,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
         for (int y=0; y<size; y++) {
             LARGE_INTEGER q;
             QueryPerformanceCounter(&q);
+            if (BeatDropFixedInput()) q.QuadPart = 0x5EED0000LL + z * 4096 + y; // test mode: the same noise every run
             gen.seed(q.LowPart ^ q.HighPart ^ gen());
             for (int x=0; x<size; x++) {
                 dst[x] = ((DWORD)(range_dist(gen) + RANGE / 2) << 24) |
@@ -3749,8 +3759,11 @@ std::wstring texture_exts[] = {
 };
 const wchar_t szExtsWithSlashes[] = L".jpg|.png|.webp|.dds|.tga|.gif|.webm|.mkv|.mp4|.avi|.mov|etc.";
 typedef std::vector<std::wstring> StringVec;
-bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //should be MAX_PATH chars
+// fixedSlot: in the fixed-input test mode the choice depends only on the sampler's
+// number ("rand03" -> 3), so it is the same whichever order a compiler lists the samplers in.
+bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename, int fixedSlot = -1)  //should be MAX_PATH chars
 {
+    const bool fixedChoice = fixedSlot >= 0 && BeatDropFixedInput();
     static StringVec texfiles;
     static DWORD     texfiles_timestamp = 0;   // update this a max of every ~2 seconds or so
 
@@ -3802,7 +3815,7 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
     {
         // pick randomly from entire list
         std::uniform_int_distribution<size_t> dist(0, texfiles.size() - 1);
-        int i = dist(gen);
+        int i = fixedChoice ? (int)((fixedSlot * 37u + 11u) % texfiles.size()) : (int)dist(gen);
         lstrcpyW(szRetTextureFilename, texfiles[i].c_str());
     }
     else
@@ -3819,7 +3832,7 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
             return false;
         // pick randomly from the subset
         std::uniform_int_distribution<size_t> dist(0, temp_list.size() - 1);
-        int i = dist(gen);
+        int i = fixedChoice ? (int)((fixedSlot * 37u + 11u) % temp_list.size()) : (int)dist(gen);
         lstrcpyW(szRetTextureFilename, temp_list[i].c_str());
     }
     return true;
@@ -4040,7 +4053,7 @@ void CShaderParams::CacheParams(DX11ConstantTable* pCT, bool bHardErrors, std::s
                     {
                         if (transitionError && !RandTexName[rand_slot].empty())
                             lstrcpyW(szRootName, RandTexName[rand_slot].c_str());
-                        else if (!PickRandomTexture(prefix, szRootName))
+                        else if (!PickRandomTexture(prefix, szRootName, rand_slot))
                         {
                             if (prefix[0])
                                 swprintf(szRootName, L"[rand%02d] %s*", rand_slot, prefix);

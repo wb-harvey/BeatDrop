@@ -1,3 +1,4 @@
+#include "fixed_input.h"
 #include <cmath>
 /*
   LICENSE
@@ -2996,6 +2997,14 @@ void CPluginShell::DoTime()
 		m_fps = 60;
 		m_time = 0;
 		m_time_hist_pos = 0;
+	}
+
+	if (BeatDropFixedInput())
+	{
+		// Test mode: every frame is one sixtieth of a second, whatever the clock says.
+		m_fps = 60.0f;
+		m_time += 1.0f/60.0f;
+		return;
 	}
 
 	double new_raw_time;
